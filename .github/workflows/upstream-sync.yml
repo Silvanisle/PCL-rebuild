@@ -26,6 +26,9 @@ jobs:
           fetch-depth: 0
           submodules: false
 
+      - name: Test synchronization and download patches
+        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
+
       - name: Detect latest upstream release
         id: release
         shell: bash
@@ -64,34 +67,12 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git merge --no-edit --no-ff "${UPSTREAM_TARGET}"
-
-      - name: Remove upstream official build archive
-        if: env.UPSTREAM_CHANGED == 'true'
-        shell: bash
-        run: rm -f -- '最新正式版.zip'
+          python3 .github/scripts/sync_upstream.py "${UPSTREAM_TARGET}"
 
       - name: Re-enable Minecraft download in source
         if: env.UPSTREAM_CHANGED == 'true'
         shell: bash
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          path = Path('Plain Craft Launcher 2/Modules/ModSecret.vb')
-          text = path.read_text(encoding='utf-8-sig')
-          old = 'Public Const RestrictMcDownload As Boolean = True'
-          new = 'Public Const RestrictMcDownload As Boolean = False'
-          count = text.count(old)
-          if count == 0:
-              if new in text:
-                  print("Already patched: RestrictMcDownload is already False.")
-                  raise SystemExit(0)
-              raise SystemExit(f'Restriction constant not found; refusing to patch.')
-          if count != 1:
-              raise SystemExit(f'Expected exactly one restriction constant, found {count}; refusing to patch.')
-          path.write_text(text.replace(old, new, 1), encoding='utf-8-sig', newline='')
-          print("Patched RestrictMcDownload to False.")
-          PY
+        run: python3 .github/scripts/patch_download.py
 
       - name: Update startup notice for modified build
         if: env.UPSTREAM_CHANGED == 'true'
@@ -100,12 +81,12 @@ jobs:
       - name: Commit and push synchronized source
         if: env.UPSTREAM_CHANGED == 'true'
         run: |
-          if git diff --quiet; then
+          set -euo pipefail
+          git add -u
+          if git diff --cached --quiet && ! git rev-parse -q --verify MERGE_HEAD >/dev/null; then
             echo "No upstream or patch changes to commit."
             exit 0
           fi
-          git add "Plain Craft Launcher 2/Modules/ModSecret.vb"
-          git add -u
           git commit -m "Sync upstream release ${{ steps.release.outputs.tag }} and enable Minecraft downloads"
           git push origin HEAD:main
 
