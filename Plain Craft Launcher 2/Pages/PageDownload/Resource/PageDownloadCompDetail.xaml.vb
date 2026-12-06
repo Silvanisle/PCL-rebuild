@@ -1,4 +1,4 @@
-Imports System.Collections.ObjectModel
+﻿Imports System.Collections.ObjectModel
 
 Public Class PageDownloadResourceDetail
     Private ResourceItem As MyResourceItem = Nothing
